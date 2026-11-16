@@ -119,12 +119,6 @@ export default function LoginScreen({ onLoginSuccess }) {
           </button>
         </form>
 
-        {/* Footer info limpio */}
-        <div className="text-center pt-2 border-t-2 border-slate-100 text-[10px] text-slate-400 font-bold flex items-center justify-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          <span>Energía + &bull; Sistema Seguro</span>
-        </div>
-
       </div>
     </div>
   );
