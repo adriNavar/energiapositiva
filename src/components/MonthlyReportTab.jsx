@@ -121,7 +121,9 @@ export default function MonthlyReportTab({
     });
 
     const netProfit = salesTotal - expensesTotal;
-    const margin = expensesTotal > 0 ? (netProfit / expensesTotal) * 100 : (salesTotal > 0 ? 100 : 0);
+    const margin = salesTotal > 0 
+      ? (netProfit / salesTotal) * 100 
+      : (expensesTotal > 0 ? -100 : 0);
 
     const sortedExpenses = Object.values(expensesByCat)
       .filter(c => c.amount > 0)
@@ -282,8 +284,12 @@ export default function MonthlyReportTab({
               <span className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
                 Ganancia Limpia ({periodLabel})
               </span>
-              <span className="text-xs font-black text-emerald-900 bg-emerald-100 px-2.5 py-0.5 rounded-lg border border-emerald-300">
-                {formatPercent(reportData.margin)} rentab.
+              <span className={`text-xs font-black px-2.5 py-0.5 rounded-lg border ${
+                reportData.netProfit >= 0
+                  ? 'text-emerald-900 bg-emerald-100 border-emerald-300'
+                  : 'text-rose-900 bg-rose-100 border-rose-300'
+              }`}>
+                {Math.round(reportData.margin)}% margen
               </span>
             </div>
 
