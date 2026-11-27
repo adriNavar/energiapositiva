@@ -17,7 +17,8 @@ import {
   ShoppingCart, 
   CheckCircle2,
   Tag,
-  FlaskConical
+  FlaskConical,
+  AlertTriangle
 } from 'lucide-react';
 
 const ITEMS_PER_PAGE = 7;
@@ -43,6 +44,7 @@ export default function InventoryTab({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCat, setSelectedCat] = useState('todos');
   const [selectedType, setSelectedType] = useState('todos'); // 'todos' | 'materia_prima' | 'preparado' | 'directo'
+  const [stockFilter, setStockFilter] = useState('todos'); // 'todos' | 'con_stock' | 'sin_stock'
   const [currentPage, setCurrentPage] = useState(1);
 
   // Formulario nuevo producto
@@ -67,7 +69,7 @@ export default function InventoryTab({
   // Reiniciar a página 1 al filtrar
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedCat, selectedType]);
+  }, [searchTerm, selectedCat, selectedType, stockFilter]);
 
   const handleCreate = (e) => {
     e.preventDefault();
@@ -114,13 +116,24 @@ export default function InventoryTab({
     setEditingId(null);
   };
 
+  // Métricas de stock
+  const outOfStockCount = products.filter(p => (Number(p.stock) || 0) <= 0).length;
+  const inStockCount = products.filter(p => (Number(p.stock) || 0) > 0).length;
+
   // Filtrar productos
   const filteredProducts = products.filter(p => {
     const matchesCat = selectedCat === 'todos' || p.category === selectedCat;
     const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
     const pType = getProductType(p);
     const matchesType = selectedType === 'todos' || pType === selectedType;
-    return matchesCat && matchesSearch && matchesType;
+
+    const currentStock = Number(p.stock) || 0;
+    const matchesStock = 
+      stockFilter === 'todos' ? true :
+      stockFilter === 'sin_stock' ? currentStock <= 0 :
+      stockFilter === 'con_stock' ? currentStock > 0 : true;
+
+    return matchesCat && matchesSearch && matchesType && matchesStock;
   });
 
   // Paginación
@@ -153,6 +166,21 @@ export default function InventoryTab({
               </strong>
             </span>
           </div>
+
+          {outOfStockCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setStockFilter(prev => prev === 'sin_stock' ? 'todos' : 'sin_stock')}
+              className={`text-[11px] font-black px-2.5 py-0.5 rounded-lg border flex items-center gap-1.5 transition-all active:scale-95 ${
+                stockFilter === 'sin_stock'
+                  ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
+                  : 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
+              <span>{outOfStockCount} sin stock</span>
+            </button>
+          )}
         </div>
 
         <div>
@@ -171,6 +199,43 @@ export default function InventoryTab({
           </button>
         </div>
       </div>
+
+      {/* Alerta Destacada de Productos Sin Stock */}
+      {outOfStockCount > 0 && (
+        <div className={`p-3 rounded-2xl border-2 transition-all flex items-center justify-between gap-2.5 shadow-xs ${
+          stockFilter === 'sin_stock'
+            ? 'bg-rose-100 border-rose-400 text-rose-950'
+            : 'bg-rose-50 border-rose-300 text-rose-900'
+        }`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="relative flex shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-600"></span>
+            </div>
+            <div className="text-xs truncate">
+              <div className="font-extrabold text-rose-950 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>{outOfStockCount} {outOfStockCount === 1 ? 'producto sin stock' : 'productos sin stock'}</span>
+              </div>
+              <span className="block text-[10px] text-rose-700 font-medium truncate">
+                {stockFilter === 'sin_stock' ? 'Mostrando sólo productos agotados' : 'Tocá "Ver" para filtrarlos al instante'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setStockFilter(prev => prev === 'sin_stock' ? 'todos' : 'sin_stock')}
+            className={`text-xs font-black px-3 py-1.5 rounded-xl border-2 shrink-0 transition-all active:scale-95 shadow-2xs ${
+              stockFilter === 'sin_stock'
+                ? 'bg-white text-rose-900 border-rose-400 hover:bg-rose-50'
+                : 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700'
+            }`}
+          >
+            {stockFilter === 'sin_stock' ? 'Ver Todos' : 'Ver'}
+          </button>
+        </div>
+      )}
 
       {showAdd && (
         <form onSubmit={handleCreate} className="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3 shadow-md">
@@ -320,8 +385,67 @@ export default function InventoryTab({
           />
         </div>
 
-        {/* Filtro rápido por tipo de producto (Materia Prima sin emojis) */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar text-xs">
+        {/* Filtro rápido por estado de Stock */}
+        <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setStockFilter('todos')}
+            className={`py-1.5 px-2 rounded-xl text-center border-2 transition-all active:scale-95 ${
+              stockFilter === 'todos'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <div className="text-[11px] font-black">Todos</div>
+            <div className={`text-[9px] font-semibold ${stockFilter === 'todos' ? 'text-slate-300' : 'text-slate-500'}`}>
+              {products.length} productos
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStockFilter('con_stock')}
+            className={`py-1.5 px-2 rounded-xl text-center border-2 transition-all active:scale-95 ${
+              stockFilter === 'con_stock'
+                ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                : 'bg-white text-emerald-900 border-emerald-300 hover:bg-emerald-50'
+            }`}
+          >
+            <div className="text-[11px] font-black">Con Stock</div>
+            <div className={`text-[9px] font-semibold ${stockFilter === 'con_stock' ? 'text-emerald-100' : 'text-emerald-700'}`}>
+              {inStockCount} disponibles
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStockFilter('sin_stock')}
+            className={`py-1.5 px-2 rounded-xl text-center border-2 transition-all active:scale-95 ${
+              stockFilter === 'sin_stock'
+                ? 'bg-rose-600 text-white border-rose-700 shadow-xs'
+                : outOfStockCount > 0
+                  ? 'bg-rose-50 text-rose-900 border-rose-300 hover:bg-rose-100'
+                  : 'bg-white text-slate-400 border-slate-300'
+            }`}
+          >
+            <div className="text-[11px] font-black flex items-center justify-center gap-1">
+              <span>Sin Stock</span>
+              {outOfStockCount > 0 && (
+                <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
+                  stockFilter === 'sin_stock' ? 'bg-white text-rose-700' : 'bg-rose-200 text-rose-900'
+                }`}>
+                  {outOfStockCount}
+                </span>
+              )}
+            </div>
+            <div className={`text-[9px] font-semibold ${stockFilter === 'sin_stock' ? 'text-rose-100' : 'text-rose-700'}`}>
+              {outOfStockCount > 0 ? `${outOfStockCount} faltantes` : '0 faltantes'}
+            </div>
+          </button>
+        </div>
+
+        {/* Filtro rápido por tipo de producto (Grid de 4 columnas sin scroll horizontal) */}
+        <div className="grid grid-cols-4 gap-1 text-xs">
           {[
             { id: 'todos', label: 'Todos' },
             { id: 'materia_prima', label: 'Materia Prima' },
@@ -332,13 +456,13 @@ export default function InventoryTab({
               key={t.id}
               type="button"
               onClick={() => setSelectedType(t.id)}
-              className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all text-xs active:scale-95 ${
+              className={`py-1.5 px-0.5 rounded-xl font-bold text-center transition-all text-[11px] leading-tight active:scale-95 border-2 flex items-center justify-center min-h-[38px] ${
                 selectedType === t.id
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-800 border-2 border-slate-300 hover:bg-slate-50'
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                  : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
               }`}
             >
-              {t.label}
+              <span>{t.label}</span>
             </button>
           ))}
         </div>
@@ -360,8 +484,24 @@ export default function InventoryTab({
             <p className="text-slate-500 text-[11px]">Tocá arriba en <strong>Nuevo Producto</strong> para empezar.</p>
           </div>
         ) : paginatedProducts.length === 0 ? (
-          <div className="bg-white border-2 border-slate-300 rounded-2xl p-6 text-center text-slate-700 font-bold text-xs shadow-xs">
-            No se encontraron productos con ese filtro.
+          <div className="bg-white border-2 border-slate-300 rounded-2xl p-6 text-center space-y-2 text-xs shadow-xs">
+            {stockFilter === 'sin_stock' ? (
+              <div className="space-y-2">
+                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center font-black text-lg border-2 border-emerald-300">
+                  ✓
+                </div>
+                <p className="font-bold text-slate-900 text-xs">¡Excelente! No hay productos sin stock con los filtros actuales.</p>
+                <button
+                  type="button"
+                  onClick={() => setStockFilter('todos')}
+                  className="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-xl text-xs transition-all active:scale-95"
+                >
+                  Ver todos los productos
+                </button>
+              </div>
+            ) : (
+              <p className="font-bold text-slate-700">No se encontraron productos con ese filtro.</p>
+            )}
           </div>
         ) : (
           paginatedProducts.map(p => {
