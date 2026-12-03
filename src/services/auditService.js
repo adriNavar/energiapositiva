@@ -1,5 +1,5 @@
 import { collection, addDoc, onSnapshot, query, orderBy, limit, getDocs, deleteDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, initAnonymousAuth } from '../firebase';
 import { getCurrentUser } from './authService';
 
 const AUDIT_COLLECTION = 'audit_logs';
@@ -50,6 +50,7 @@ export async function logAuditEvent({ action, category = 'sistema', description,
 
   // 2. Enviar a Firestore
   try {
+    await initAnonymousAuth();
     await addDoc(collection(db, AUDIT_COLLECTION), logEntry);
   } catch (err) {
     console.warn('No se pudo enviar log de auditoría a Firebase (guardado localmente):', err);
@@ -63,31 +64,39 @@ export function subscribeToAuditLogs(onLogsReceived) {
   // Emitir primero el caché local para carga instantánea
   onLogsReceived(getLocalAuditLogs());
 
-  try {
-    const q = query(
-      collection(db, AUDIT_COLLECTION),
-      orderBy('timestamp', 'desc'),
-      limit(200)
-    );
+  let unsubSnapshot = null;
+  let isCancelled = false;
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const logs = snapshot.docs.map(d => ({
-        id: d.id,
-        ...d.data()
-      }));
+  initAnonymousAuth().then(() => {
+    if (isCancelled) return;
+    try {
+      const q = query(
+        collection(db, AUDIT_COLLECTION),
+        orderBy('timestamp', 'desc'),
+        limit(200)
+      );
 
-      saveLocalAuditLogs(logs);
-      onLogsReceived(logs);
-    }, (err) => {
-      console.warn('Error escuchando auditoría en Firebase:', err);
-      onLogsReceived(getLocalAuditLogs());
-    });
+      unsubSnapshot = onSnapshot(q, (snapshot) => {
+        const logs = snapshot.docs.map(d => ({
+          id: d.id,
+          ...d.data()
+        }));
 
-    return unsubscribe;
-  } catch (err) {
-    console.error('Error configurando query de auditoría:', err);
-    return () => {};
-  }
+        saveLocalAuditLogs(logs);
+        onLogsReceived(logs);
+      }, (err) => {
+        console.warn('Error escuchando auditoría en Firebase:', err);
+        onLogsReceived(getLocalAuditLogs());
+      });
+    } catch (err) {
+      console.error('Error configurando query de auditoría:', err);
+    }
+  });
+
+  return () => {
+    isCancelled = true;
+    if (unsubSnapshot) unsubSnapshot();
+  };
 }
 
 // Vaciar logs de auditoría (solo Super Admin)

@@ -16,23 +16,33 @@ export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 
-// Iniciar sesión anónima silenciosa en segundo plano
+// Iniciar sesión anónima silenciosa en segundo plano (promesa única reutilizable)
+let authReadyPromise = null;
+
 export function initAnonymousAuth() {
-  return new Promise((resolve) => {
-    onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        resolve(user);
-      } else {
-        try {
-          const userCred = await signInAnonymously(auth);
-          resolve(userCred.user);
-        } catch (error) {
-          console.warn("Autenticación anónima pendiente de activación en consola:", error);
-          resolve(null);
+  if (auth.currentUser) {
+    return Promise.resolve(auth.currentUser);
+  }
+  if (!authReadyPromise) {
+    authReadyPromise = new Promise((resolve) => {
+      const unsubscribe = onAuthStateChanged(auth, async (user) => {
+        unsubscribe();
+        if (user) {
+          resolve(user);
+        } else {
+          try {
+            const userCred = await signInAnonymously(auth);
+            resolve(userCred.user);
+          } catch (error) {
+            console.warn("Autenticación anónima pendiente de activación en consola:", error);
+            authReadyPromise = null;
+            resolve(null);
+          }
         }
-      }
+      });
     });
-  });
+  }
+  return authReadyPromise;
 }
 
 // Iniciar automáticamente al cargar la aplicación

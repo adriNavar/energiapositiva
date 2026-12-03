@@ -1,5 +1,5 @@
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { db, initAnonymousAuth } from '../firebase';
 import { DEFAULT_PRODUCT_CATEGORIES, DEMO_PRODUCTS, DEMO_RECIPES, DEMO_TRANSACTIONS, DEMO_DEBTS } from '../data/initialData';
 
 const COLLECTION_NAME = 'empresa';
@@ -15,6 +15,7 @@ function sanitize(obj) {
 
 let syncListeners = new Set();
 let currentStatus = navigator.onLine ? 'synced' : 'offline';
+let hasSyncedFromCloud = false;
 
 function setStatus(status) {
   currentStatus = status;
@@ -29,6 +30,12 @@ function setStatus(status) {
 
 // Guardar un campo específico en Firestore
 export async function saveFieldToCloud(field, value) {
+  // Protección extra: nunca pisar la nube con un array vacío antes de haber sincronizado al menos una vez
+  if (!hasSyncedFromCloud && Array.isArray(value) && value.length === 0) {
+    console.warn(`Bloqueada escritura vacía en "${field}" antes de sincronizar desde Firebase.`);
+    return;
+  }
+
   if (!navigator.onLine) {
     setStatus('offline');
   } else {
@@ -36,6 +43,7 @@ export async function saveFieldToCloud(field, value) {
   }
 
   try {
+    await initAnonymousAuth();
     const cleanValue = sanitize(value);
     await setDoc(docRef, {
       [field]: cleanValue,
@@ -48,10 +56,11 @@ export async function saveFieldToCloud(field, value) {
   }
 }
 
-// Guardar todo el estado en Firestore
+// Guardar todo el estado en Firestore (solo restauración explícita de backup)
 export async function saveAllToCloud(allData) {
   setStatus('syncing');
   try {
+    await initAnonymousAuth();
     const cleanData = sanitize({
       products: allData.products || [],
       transactions: allData.transactions || [],
@@ -70,30 +79,16 @@ export async function saveAllToCloud(allData) {
   }
 }
 
-// Vaciar datos en la nube (dejar en cero)
+// Vaciar datos en la nube (bloqueado por seguridad para evitar pérdidas accidentales)
 export async function clearCloudData() {
-  setStatus('syncing');
-  try {
-    await setDoc(docRef, {
-      products: [],
-      transactions: [],
-      debts: [],
-      recipes: [],
-      categories: DEFAULT_PRODUCT_CATEGORIES,
-      preparations: [],
-      lastUpdated: new Date().toISOString()
-    });
-    setStatus('synced');
-  } catch (error) {
-    console.error('Error vaciando Firebase:', error);
-    setStatus('offline');
-  }
+  console.warn('clearCloudData bloqueado por seguridad para proteger los datos en producción.');
 }
 
 // Cargar catálogo de ejemplo en la nube
 export async function loadDemoCloudData() {
   setStatus('syncing');
   try {
+    await initAnonymousAuth();
     await setDoc(docRef, {
       products: DEMO_PRODUCTS,
       transactions: DEMO_TRANSACTIONS,
@@ -110,57 +105,52 @@ export async function loadDemoCloudData() {
   }
 }
 
-// Escuchar cambios en tiempo real desde Firestore
+// Escuchar cambios en tiempo real desde Firestore (esperando autenticación y SIN auto-borrar/inicializar jamás)
 export function subscribeToCloudData(onDataReceived, onStatusChange) {
   if (onStatusChange) {
     syncListeners.add(onStatusChange);
     onStatusChange(currentStatus);
   }
 
-  const unsubscribe = onSnapshot(docRef, async (snapshot) => {
-    if (!snapshot.exists()) {
-      // Si el documento en la nube aún no existe, lo inicializamos con datos limpios
-      console.log('Documento en Firestore no existe todavía. Inicializando...');
-      try {
-        const initial = {
-          products: [],
-          transactions: [],
-          debts: [],
-          recipes: [],
-          categories: DEFAULT_PRODUCT_CATEGORIES,
-          preparations: [],
-          lastUpdated: new Date().toISOString()
-        };
-        await setDoc(docRef, initial);
-        setStatus('synced');
-        onDataReceived(initial);
-      } catch (err) {
-        console.error('Error al inicializar Firestore:', err);
+  let unsubSnapshot = null;
+  let isCancelled = false;
+
+  initAnonymousAuth().then(() => {
+    if (isCancelled) return;
+
+    unsubSnapshot = onSnapshot(docRef, (snapshot) => {
+      if (!snapshot.exists()) {
+        // NUNCA sobrescribir ni inicializar en cero automáticamente
+        console.warn('Documento empresa/energia_plus no encontrado en Firestore. No se sobrescribirá automáticamente.');
         setStatus('offline');
+        return;
       }
-      return;
-    }
 
-    const data = snapshot.data();
-    setStatus('synced');
+      const data = snapshot.data();
+      hasSyncedFromCloud = true;
+      setStatus('synced');
 
-    onDataReceived({
-      products: Array.isArray(data.products) ? data.products : [],
-      transactions: Array.isArray(data.transactions) ? data.transactions : [],
-      debts: Array.isArray(data.debts) ? data.debts : [],
-      recipes: Array.isArray(data.recipes) ? data.recipes : [],
-      categories: Array.isArray(data.categories) && data.categories.length > 0 ? data.categories : DEFAULT_PRODUCT_CATEGORIES,
-      preparations: Array.isArray(data.preparations) ? data.preparations : []
+      onDataReceived({
+        products: Array.isArray(data.products) ? data.products : [],
+        transactions: Array.isArray(data.transactions) ? data.transactions : [],
+        debts: Array.isArray(data.debts) ? data.debts : [],
+        recipes: Array.isArray(data.recipes) ? data.recipes : [],
+        categories: Array.isArray(data.categories) && data.categories.length > 0 ? data.categories : DEFAULT_PRODUCT_CATEGORIES,
+        preparations: Array.isArray(data.preparations) ? data.preparations : []
+      });
+    }, (error) => {
+      console.error('Error en suscripción de Firestore:', error);
+      setStatus('offline');
     });
-  }, (error) => {
-    console.error('Error en suscripción de Firestore:', error);
-    setStatus('offline');
   });
 
   return () => {
+    isCancelled = true;
     if (onStatusChange) {
       syncListeners.delete(onStatusChange);
     }
-    unsubscribe();
+    if (unsubSnapshot) {
+      unsubSnapshot();
+    }
   };
 }
